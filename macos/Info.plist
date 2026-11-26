@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.autoptz.operator</string>
+<key>CFBundleExecutable</key><string>autoptz</string>
+<key>CFBundleDisplayName</key><string>Auto PTZ</string>
+<key>CFBundleName</key><string>Auto PTZ</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>0.1.1</string>
+<key>CFBundleDevelopmentRegion</key><string>ko</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSCameraUsageDescription</key><string>선택한 AUX 영상 캡처에서 발표자를 분석합니다.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>지정한 RS 3 Pro에 연결해 승인한 팬·틸트와 정지를 요청하고, 확인한 줌 모터의 위치를 읽고 조절합니다.</string>
+<key>NSLocalNetworkUsageDescription</key><string>현장 카메라와 유선 짐벌 게이트웨이에 연결합니다.</string>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+</dict></plist>

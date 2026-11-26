@@ -1,0 +1,8 @@
+[package]
+name = "autoptz-video"
+version = "0.1.0"
+edition = "2021"
+description = "macOS AVFoundation, Sony live view and Vision presenter observations"
+
+[lib]
+path = "src/lib.rs"

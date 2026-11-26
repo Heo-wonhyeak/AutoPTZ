@@ -9,6 +9,11 @@ import time
 with Path("attempts").open("a") as attempts:
     attempts.write(sys.argv[2] + "\n")
 peer = socket.socket(fileno=0)
+if Path("exit-before-version").exists():
+    sys.exit(0)
+if Path("delay-first-version").exists():
+    Path("delay-first-version").unlink()
+    time.sleep(4.6)
 
 
 def packet(tag, body):

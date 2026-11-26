@@ -304,6 +304,7 @@ fn vision_shoulder_line_reaches_the_operator_view() {
         mode: InputMode::Wifi,
         transport: autoptz::settings::Transport::Peak,
         sony_helper: dir.sony_fixture().to_string_lossy().into_owned(),
+        sony_notice_v1_accepted: true,
         wifi_view: crop,
         ..Settings::default()
     };
@@ -825,13 +826,18 @@ fn real_sdi_only_restart_never_invokes_sony_and_never_substitutes_simulation() {
         sony_helper: helper.to_str().unwrap().into(),
         ..Default::default()
     };
-    cfg.save(&dir.0).unwrap();
-    for _ in 0..2 {
+    for accepted in [false, true] {
+        Settings {
+            sony_notice_v1_accepted: accepted,
+            ..cfg.clone()
+        }
+        .save(&dir.0)
+        .unwrap();
         let app = App::open(dir.0.clone(), false).unwrap();
         let v = wait(&app, |v| {
             v.data["sdi"]
                 .as_str()
-                .is_some_and(|s| s.contains("Select an SDI"))
+                .is_some_and(|s| s.contains("캡처 장치를 찾아 선택"))
         });
         assert_eq!(v.data["wifi"], "꺼짐");
         assert!(v.frame.is_none() && v.data["figures"].is_null());
@@ -923,6 +929,46 @@ fn inconsistent_observed_scale_suspends_zoom_after_three_confirming_frames() {
 }
 
 #[test]
+fn unavailable_wifi_shows_installer_guidance_without_masking_wired_or_rehearsal_input() {
+    let dir = Sandbox::new();
+    let helper = dir.0.join("restored-helper");
+    let cfg = Settings {
+        rehearsal: false,
+        mode: InputMode::Auto,
+        sony_helper: helper.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    cfg.save(&dir.0).unwrap();
+    let missing = autoptz_video::sony_connection_support(&cfg.video()).unwrap_err();
+    let app = App::open(dir.0.clone(), false).unwrap();
+    let view = wait(&app, |v| {
+        v.data["wifi"] == missing
+            && v.data["sdi"]
+                .as_str()
+                .is_some_and(|s| s.contains("캡처 장치를 찾아 선택"))
+    });
+    assert_eq!(view.data["sony_support_error"], missing);
+    assert_eq!(view.data["settings"]["sony_notice_v1_accepted"], false);
+    app.action(Action::Mode(InputMode::Sdi)).unwrap();
+    assert_eq!(app.view().data["wifi"], "꺼짐");
+    app.action(Action::Environment(true)).unwrap();
+    app.action(Action::Mode(InputMode::Auto)).unwrap();
+    wait(&app, |v| {
+        v.data["wifi"] == "수신 중" && v.data["active"] == "Wi-Fi"
+    });
+    app.action(Action::Environment(false)).unwrap();
+    wait(&app, |v| v.data["wifi"] == missing);
+
+    fs::copy(dir.sony_fixture(), &helper).unwrap();
+    app.action(Action::RestartVideo).unwrap();
+    let view = wait(&app, |v| {
+        v.data["wifi"].as_str().is_some_and(|s| s.contains("동의"))
+    });
+    assert!(view.data["sony_support_error"].is_null() && !dir.0.join("attempts").exists());
+    assert_eq!(Settings::load(&dir.0).unwrap().sony_helper, cfg.sony_helper);
+}
+
+#[test]
 fn sheet_edits_preserve_a_newly_discovered_mac_and_allow_an_explicit_clear() {
     let dir = Sandbox::new();
     let helper = dir.sony_fixture();
@@ -933,10 +979,31 @@ fn sheet_edits_preserve_a_newly_discovered_mac_and_allow_an_explicit_clear() {
         sony_helper: helper.to_string_lossy().into_owned(),
         ..Default::default()
     };
-    cfg.save(&dir.0).unwrap();
+    // The previous release had a helper path but no Sony notice field.
+    let mut legacy = serde_json::json!(cfg);
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("sony_notice_v1_accepted");
+    fs::write(dir.0.join("settings.json"), legacy.to_string()).unwrap();
+    let app = App::open(dir.0.clone(), false).unwrap();
+    let patch = |data: serde_json::Value| Action::SettingsPatch(data.as_object().unwrap().clone());
+    for mode in [InputMode::Wifi, InputMode::Auto] {
+        app.action(Action::Mode(mode)).unwrap();
+        app.action(Action::RestartVideo).unwrap();
+        let v = wait(&app, |v| {
+            v.data["wifi"].as_str().is_some_and(|s| s.contains("동의"))
+        });
+        assert!(v.data["challenge"].is_null() && v.data["sony_device"].is_null());
+        assert!(!dir.0.join("attempts").exists());
+    }
+    app.action(patch(serde_json::json!({"sony_notice_v1_accepted":true})))
+        .unwrap();
+    wait(&app, |v| v.data["sony_device"] == "0123456789ab");
+    assert_eq!(Settings::load(&dir.0).unwrap().sony_helper, cfg.sony_helper);
+    drop(app);
     let app = App::open(dir.0.clone(), false).unwrap();
     wait(&app, |v| v.data["sony_device"] == "0123456789ab");
-    let patch = |data: serde_json::Value| Action::SettingsPatch(data.as_object().unwrap().clone());
     app.action(patch(serde_json::json!({"headroom":0.12})))
         .unwrap();
     assert_eq!(Settings::load(&dir.0).unwrap().sony_id, "0123456789ab");
@@ -982,6 +1049,7 @@ else:
         rehearsal: false,
         mode: InputMode::Wifi,
         sony_helper: helper.to_string_lossy().into_owned(),
+        sony_notice_v1_accepted: true,
         local: "127.0.0.1:0".into(),
         transport: autoptz::settings::Transport::Peak,
         gateway: peer.local_addr().unwrap().to_string(),
@@ -1085,6 +1153,7 @@ fn operator_manual_peak_sends_rates_motor_positions_and_zero_release() {
         local: "127.0.0.1:0".into(),
         gateway: socket.local_addr().unwrap().to_string(),
         sony_helper: helper.to_string_lossy().into_owned(),
+        sony_notice_v1_accepted: true,
         ..Settings::default()
     };
     cfg.lenses[0] = Lens {

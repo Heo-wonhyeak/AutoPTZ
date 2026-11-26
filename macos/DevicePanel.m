@@ -8,6 +8,10 @@
   NSSegmentedControl *_pageSelector;
   NSMutableDictionary *_form, *_fields;
   NSPopUpButton *_lenses, *_devices, *_transport;
+  NSPopUpButton *_videoMode;
+  NSButton *_notice, *_scan;
+  NSTextField *_wifiTitle, *_wifiGuide, *_wifiState, *_captureState;
+  NSDictionary *_videoState;
   Surface *_page;
   NSTextField *_error;
   CGFloat _y;
@@ -270,12 +274,103 @@
   [_page addSubview:l];
   _y += 46;
 }
+- (NSTextField *)videoText:(NSString *)text bold:(BOOL)bold height:(CGFloat)height {
+  NSTextField *field = [NSTextField wrappingLabelWithString:text];
+  field.font = [NSFont systemFontOfSize:bold ? 15 : 13 weight:bold ? NSFontWeightSemibold : NSFontWeightRegular];
+  field.textColor = bold ? NSColor.labelColor : NSColor.secondaryLabelColor;
+  field.frame = NSMakeRect(16, _y, 528, height);
+  [_page addSubview:field];
+  _y += height + 3;
+  return field;
+}
+- (void)showSonyNotice:(NSWindow *)parent accepted:(void (^)(void))accepted {
+  NSAlert *alert = [NSAlert new];
+  alert.messageText = accepted ? @"Sony Wi-Fi 사용 전 확인" : @"Sony Wi-Fi 사용 안내";
+  alert.informativeText =
+      @"이 기능은 Sony 카메라의 원격 영상 수신에 Camera Remote SDK를 사용합니다. Auto PTZ의 개발과 지원은 앱 제공자가 담당합니다.\n\n"
+      @"제조사 보증  ·  이 앱을 통해 사용하거나 제어한 장치는 Sony가 별도로 정한 제조사 보증 대상에서 제외됩니다. 호주·뉴질랜드·필리핀·남아프리카공화국·이라크에서는 현지법이 보장하는 권리가 유지됩니다.\n\n"
+      @"금지 용도  ·  SDK·앱·장치를 무기의 설계·개발·제조·개조·사용·설치·검사·보관, 폭발물·생화학 무기 등 유해물 운송, 정보 수집·감시·정찰 등 군사 활동에 사용할 수 없습니다. 이런 용도로 쓰려는 사람에게 앱을 재판매하거나 양도할 수 없습니다.";
+  NSURL *url = [NSURL URLWithString:@"https://support.d-imaging.sony.co.jp/app/sdk/licenseagreement/en.html"];
+  NSTextField *link = [NSTextField labelWithAttributedString:[[NSAttributedString alloc]
+      initWithString:@"Sony 공식 약관 열기" attributes:@{NSLinkAttributeName:url}]];
+  link.allowsEditingTextAttributes = YES;
+  link.selectable = YES;
+  [link sizeToFit];
+  alert.accessoryView = link;
+  if (accepted) {
+    [alert addButtonWithTitle:@"동의"];
+    [alert addButtonWithTitle:@"취소"];
+    alert.buttons.firstObject.keyEquivalent = @"";
+  } else {
+    [alert addButtonWithTitle:@"닫기"];
+  }
+  [alert beginSheetModalForWindow:parent completionHandler:^(NSModalResponse answer) {
+    if (accepted && answer == NSAlertFirstButtonReturn) accepted();
+  }];
+}
+- (void)notice:(id)sender {
+  if ([_form[@"sony_notice_v1_accepted"] boolValue]) {
+    [self showSonyNotice:_panel accepted:nil];
+    return;
+  }
+  if (_videoState[@"sony_support_error"] != NSNull.null) return;
+  [self showSonyNotice:_panel accepted:^{
+    self->_form[@"sony_notice_v1_accepted"] = @YES;
+    [self videoModeChanged:nil];
+  }];
+}
+- (void)useBundledConnection:(NSButton *)sender {
+  _form[@"sony_helper"] = @"";
+  sender.title = @"저장하면 앱 기본 연결 사용";
+  sender.enabled = NO;
+  [self videoModeChanged:nil];
+}
+- (void)refreshVideo:(NSDictionary *)state {
+  if (!_videoMode || _bleSend) return;
+  _videoState = state;
+  [self videoModeChanged:nil];
+}
+- (void)videoModeChanged:(id)sender {
+  NSString *mode = inputModes()[_videoMode.indexOfSelectedItem];
+  BOOL wifi = ![mode isEqual:@"Sdi"], capture = ![mode isEqual:@"Wifi"];
+  BOOL live = ![_form[@"rehearsal"] boolValue];
+  BOOL accepted = [_form[@"sony_notice_v1_accepted"] boolValue];
+  BOOL savedMode = [mode isEqual:_videoState[@"settings"][@"mode"]];
+  BOOL pendingDefault = ![_form[@"sony_helper"] isEqual:_videoState[@"settings"][@"sony_helper"]];
+  id supportError = _videoState[@"sony_support_error"];
+  BOOL available = supportError == NSNull.null && !pendingDefault;
+  _notice.hidden = !accepted && (!wifi || !live || !available);
+  _notice.title = accepted ? @"사용 안내 보기…" : @"Wi-Fi 사용 안내…";
+  _wifiTitle.stringValue = !available ? @"Sony Wi-Fi" : ([_form[@"sony_helper"] length]
+      ? @"Sony Wi-Fi · 기존 연결 설정 사용" : @"Sony Wi-Fi · 이 맥에서 사용 가능");
+  _wifiGuide.stringValue = available
+      ? @"같은 Wi-Fi에서 카메라의 원격 촬영(PC 원격)을 켜세요. 처음에는 카메라 한 대를 자동으로 찾고, 다음부터는 저장한 카메라에 연결합니다."
+      : @"Sony 카메라에서 무선으로 영상을 받는 입력입니다.";
+  _scan.enabled = live && capture;
+  _devices.enabled = _scan.enabled;
+  NSString *onSave = @"설정을 저장하면 이 입력을 엽니다.";
+  NSString *rehearsal = @"실제 연결은 메인 화면 오른쪽 위에서 ‘실장비’를 선택하세요.";
+  if (!wifi) _wifiState.stringValue = @"이 모드에서는 Wi-Fi를 사용하지 않습니다.";
+  else if (pendingDefault) _wifiState.stringValue = @"저장하면 앱 기본 Wi-Fi 연결을 다시 확인합니다.";
+  else if ([supportError isKindOfClass:NSString.class]) _wifiState.stringValue = supportError;
+  else if (!available) _wifiState.stringValue = @"Wi-Fi 연결 구성 확인 중…";
+  else if (!live) _wifiState.stringValue = rehearsal;
+  else if (!accepted) _wifiState.stringValue = @"처음 사용할 때 오른쪽 ‘Wi-Fi 사용 안내’를 확인하세요.";
+  else if (!savedMode || ![_videoState[@"settings"][@"sony_notice_v1_accepted"] boolValue]) _wifiState.stringValue = onSave;
+  else _wifiState.stringValue = _videoState[@"wifi"] ?: @"카메라 검색 대기";
+  _wifiState.toolTip = _wifiState.stringValue;
+  if (!capture) _captureState.stringValue = @"이 모드에서는 유선 캡처를 사용하지 않습니다.";
+  else if (!live) _captureState.stringValue = rehearsal;
+  else if (!savedMode || ![[_fields[@"sdi_id"] stringValue] isEqual:_videoState[@"settings"][@"sdi_id"]])
+    _captureState.stringValue = [[_fields[@"sdi_id"] stringValue] length] ? onSave : @"캡처 장치를 찾아 선택한 뒤 저장하세요.";
+  else _captureState.stringValue = _videoState[@"sdi"] ?: @"캡처 검색 대기";
+}
 - (void)show:(NSWindow *)parent
-    settings:(NSDictionary *)settings
+       state:(NSDictionary *)state
        apply:(NSString * (^)(NSDictionary *))apply {
   if (_panel.visible)
     return;
-  NSData *data = [NSJSONSerialization dataWithJSONObject:settings
+  NSData *data = [NSJSONSerialization dataWithJSONObject:state[@"settings"]
                                                  options:0
                                                    error:nil];
   _form = [NSJSONSerialization JSONObjectWithData:data
@@ -295,28 +390,48 @@
   tabs.tabViewBorderType = NSTabViewBorderTypeBezel;
   [root addSubview:tabs];
   [self page:@"영상 장치" tabs:tabs];
+  [self videoText:@"분석할 영상 입력" bold:YES height:20];
+  _videoMode = inputModeMenu(self, @selector(videoModeChanged:));
+  _videoMode.frame = NSMakeRect(12, _y, 534, 28);
+  [_videoMode selectItemAtIndex:[inputModes() indexOfObject:_form[@"mode"]]];
+  [_page addSubview:_videoMode];
+  _y += 42;
+  _notice = button(@"Wi-Fi 사용 안내…", self, @selector(notice:));
+  _notice.frame = NSMakeRect(387, _y - 5, 160, 28);
+  _wifiTitle = [self videoText:@"" bold:YES height:21];
+  [_wifiTitle setFrameSize:NSMakeSize(365, 21)];
+  [_page addSubview:_notice];
+  _wifiGuide = [self videoText:@"" bold:NO height:38];
+  _wifiState = [self videoText:@"" bold:NO height:51];
+  _y += 8;
+  [self videoText:@"유선 캡처" bold:YES height:20];
+  [self videoText:@"카메라 영상이나 같은 카메라에 고정한 ATEM AUX 출력을 캡처 장치에 연결하세요. 맥에서 장치를 찾아 선택한 뒤 저장하세요." bold:NO height:38];
+  _scan = button(@"캡처 장치 찾기", self, @selector(scan:));
+  _scan.frame = NSMakeRect(12, _y, 166, 28);
+  [_page addSubview:_scan];
+  _devices = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(182, _y, 364, 28) pullsDown:NO];
+  _devices.accessibilityLabel = @"분석할 캡처 장치";
+  _devices.target = self;
+  _devices.action = @selector(device:);
+  [_devices addItemWithTitle:[_form[@"sdi_id"] length] ? [@"저장된 장치 · " stringByAppendingString:_form[@"sdi_id"]] : @"검색 후 선택"];
+  [_page addSubview:_devices];
+  _y += 34;
+  _captureState = [self videoText:@"" bold:NO height:41];
+  [self page:@"장치 상세" tabs:tabs];
   [self field:@"camera" title:@"카메라 프로파일" value:_form[@"camera"]];
   [self field:@"aux_camera"
         title:@"AUX에 고정한 ATEM 입력"
         value:_form[@"aux_camera"]];
-  [self field:@"sony_id" title:@"Sony 카메라 MAC" value:_form[@"sony_id"]];
-  [self field:@"sony_helper"
-        title:@"Sony SDK 헬퍼 경로"
-        value:_form[@"sony_helper"]];
+  [self field:@"sony_id" title:@"Sony 카메라 MAC (선택)" value:_form[@"sony_id"]];
   [self field:@"sdi_id" title:@"SDI 캡처 고유 ID" value:_form[@"sdi_id"]];
-  NSButton *scan = button(@"캡처 장치 찾기", self, @selector(scan:));
-  scan.frame = NSMakeRect(14, _y, 175, 28);
-  scan.enabled = ![_form[@"rehearsal"] boolValue];
-  [_page addSubview:scan];
-  _devices = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(201, _y, 344, 28)
-                                        pullsDown:NO];
-  _devices.target = self;
-  _devices.action = @selector(device:);
-  [_devices addItemWithTitle:@"검색 후 선택"];
-  [_page addSubview:_devices];
-  _y += 39;
-  [self note:@"ATEM의 독립 AUX를 해당 카메라 입력에 고정하세요. 실장비 "
-             @"환경에서 검색한 캡처 장치를 선택할 수 있습니다."];
+  [self note:@"카메라가 여러 대이면 사용할 카메라 본체의 무선 MAC을 입력하세요. 저장한 MAC을 지우면 다시 한 대를 자동으로 찾습니다."];
+  if ([_form[@"sony_helper"] length]) {
+    NSButton *reset = button(@"앱 기본 연결 사용", self, @selector(useBundledConnection:));
+    reset.frame = NSMakeRect(12, _y, 232, 30);
+    [_page addSubview:reset];
+    _y += 34;
+    [self note:@"이전 버전에서 지정한 Wi-Fi 연결을 사용 중입니다. 설치본에 포함된 연결을 쓰려면 위 버튼을 누르고 저장하세요."];
+  }
   [self page:@"화면 영역" tabs:tabs];
   for (NSString *key in @[ @"wifi_view", @"sdi_view" ]) {
     NSString *prefix = [key isEqual:@"wifi_view"] ? @"Wi-Fi" : @"AUX SDI";
@@ -383,7 +498,7 @@
                           target:tabs
                           action:@selector(takeSelectedTabViewItemFromSender:)];
   // Whole-point segment origins keep the labels sharp on 1x displays.
-  _pageSelector.frame = NSMakeRect(100, 451, 400, 30);
+  _pageSelector.frame = NSMakeRect(38, 451, 524, 30);
   _pageSelector.segmentDistribution = NSSegmentDistributionFillEqually;
 #ifdef __MAC_27_0
   if (@available(macOS 27.0, *))
@@ -411,6 +526,7 @@
   _error.textColor = NSColor.systemOrangeColor;
   _error.frame = NSMakeRect(118, 8, 280, 48);
   [root addSubview:_error];
+  [self refreshVideo:state];
   [parent beginSheet:_panel completionHandler:nil];
 }
 - (void)loadLens {
@@ -467,11 +583,14 @@
   [_devices removeAllItems];
   [_devices addItemWithTitle:@"캡처를 선택하세요"];
   for (NSDictionary *d in list[@"devices"]) {
-    [_devices addItemWithTitle:d[@"name"]];
+    [_devices.menu addItemWithTitle:d[@"name"] action:nil keyEquivalent:@""];
     _devices.lastItem.representedObject = d[@"id"];
+    _devices.lastItem.toolTip = d[@"id"];
+    if ([d[@"id"] isEqual:[_fields[@"sdi_id"] stringValue]])
+      [_devices selectItem:_devices.lastItem];
   }
   _error.stringValue =
-      list[@"error"]
+      (list[@"error"] ? @"캡처를 검색할 수 없습니다. USB 연결을 확인하고 다시 찾으세요." : nil)
           ?: ([list[@"devices"] count] ? @"" : @"검색된 캡처 장치가 없습니다.");
 }
 - (void)device:(id)sender {
@@ -480,15 +599,19 @@
 }
 - (void)cancel:(id)sender {
   if (_bleSend) { [self endTrial]; _bleSend = nil; }
+  _videoMode = nil;
+  _videoState = nil;
+  _apply = nil;
   [_panel.sheetParent endSheet:_panel];
   [_panel orderOut:nil];
 }
 - (void)save:(id)sender {
+  _form[@"mode"] = inputModes()[_videoMode.indexOfSelectedItem];
   _form[@"transport"] = _transport.indexOfSelectedItem ? @"Peak" : @"Bluetooth";
   if (![self storeLens])
     return;
   for (NSString *k in @[
-         @"camera", @"aux_camera", @"sdi_id", @"sony_id", @"sony_helper",
+         @"camera", @"aux_camera", @"sdi_id", @"sony_id",
          @"local", @"gateway"
        ])
     _form[k] = [[_fields[k] stringValue]

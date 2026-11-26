@@ -12,6 +12,8 @@ NSButton *button(NSString *text, id owner, SEL action);
 @end
 BOOL currentGesture(NSWindow *window, NSTimeInterval epochShownAt);
 NSDictionary *decode(char *json);
+NSArray<NSString *> *inputModes(void);
+NSPopUpButton *inputModeMenu(id target, SEL action);
 @interface Surface : NSView
 @end
 @interface Preview : Surface
@@ -26,8 +28,10 @@ NSDictionary *decode(char *json);
                 state:(NSDictionary *)state
                  send:(NSString * (^)(NSString *, NSString *))send;
 - (void)refreshBluetooth:(NSDictionary *)state;
+- (void)refreshVideo:(NSDictionary *)state;
+- (void)showSonyNotice:(NSWindow *)parent accepted:(void (^)(void))accepted;
 - (void)selectZoomSetup;
 - (void)show:(NSWindow *)parent
-    settings:(NSDictionary *)settings
+       state:(NSDictionary *)state
        apply:(NSString * (^)(NSDictionary *))apply;
 @end

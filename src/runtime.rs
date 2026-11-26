@@ -400,6 +400,7 @@ struct Engine {
     sim: Option<Rehearsal>,
     rig: Option<Gimbal>,
     input_error: String,
+    sony_support_error: Option<String>,
     link_error: String,
     route: Routing,
     epoch: u64,
@@ -458,6 +459,7 @@ impl Engine {
             sim: None,
             rig: None,
             input_error: String::new(),
+            sony_support_error: None,
             link_error: String::new(),
             route: Routing::default(),
             epoch: 0,
@@ -574,13 +576,24 @@ impl Engine {
         self.inputs = None;
         self.last_device_ids = [None, None];
         self.input_error.clear();
+        let mut cfg = self.cfg.video();
+        // Recheck on open/retry. Snapshots and the settings sheet share this
+        // result without probing the filesystem on the control thread's ticks.
+        self.sony_support_error = autoptz_video::sony_connection_support(&cfg).err();
         self.sim = (self.cfg.rehearsal || self.fixture).then(|| {
             let mut sim = Rehearsal::new(Instant::now());
             sim.lens_index = self.cfg.lens_index;
             sim
         });
         if self.sim.is_none() {
-            let cfg = self.cfg.video();
+            // Gate the receiver itself, including startup, wake and retries.
+            // A saved Auto profile can still receive its selected wired input.
+            if !self.cfg.sony_notice_v1_accepted || self.sony_support_error.is_some() {
+                if self.cfg.mode == InputMode::Wifi {
+                    return Ok(());
+                }
+                cfg.mode = autoptz_video::Mode::SdiOnly;
+            }
             let opened = match auth {
                 Some(a) => Inputs::start_with_sony_auth(cfg, a),
                 None => Inputs::start(cfg),
@@ -1239,12 +1252,22 @@ impl Engine {
             return i.snapshot(source);
         }
         Snapshot {
-            signal: Signal::Lost,
+            signal: if self.input_error.is_empty() {
+                Signal::Disabled
+            } else {
+                Signal::Lost
+            },
             error: Some(self.input_error.clone()),
             frame: None,
         }
     }
     fn sony_challenge(&self) -> Option<SonyChallenge> {
+        if self.cfg.rehearsal
+            || self.cfg.mode == InputMode::Sdi
+            || !self.cfg.sony_notice_v1_accepted
+        {
+            return None;
+        }
         #[cfg(feature = "ble-fixture")]
         if self.fixture {
             return fs::read_to_string(self.dir.join("fixture-camera-challenge"))
@@ -1681,21 +1704,6 @@ impl Engine {
         if !self.asleep {
             self.poll()
         }
-        let signal = |snap: &Snapshot| {
-            let label = match snap.signal {
-                Signal::Disabled => "꺼짐",
-                Signal::Connecting => "연결 중",
-                Signal::Live if Self::live(snap) => "수신 중",
-                Signal::Live => "지연",
-                Signal::Lost => "신호 없음",
-                Signal::Stopped => "정지",
-            };
-            if let Some(e) = snap.error.as_ref().filter(|e| !e.is_empty()) {
-                format!("{label} · {e}")
-            } else {
-                label.to_string()
-            }
-        };
         let mut ble_status = self.ble.message();
         let link = if self.ble_mode() {
             if !self.link_error.is_empty() {
@@ -1712,8 +1720,16 @@ impl Engine {
         } else {
             "응답 대기"
         };
-        let ws = signal(&wifi);
-        let ss = signal(&sdi);
+        let ws = if self.sim.is_none() && self.cfg.mode != InputMode::Sdi {
+            self.sony_support_error.as_deref().or_else(|| {
+                (!self.cfg.sony_notice_v1_accepted)
+                    .then_some("처음 사용하려면 ‘Sony Wi-Fi 사용 안내’를 열고 동의하세요.")
+            })
+        } else {
+            None
+        };
+        let ws = ws.unwrap_or_else(|| input_status(Source::Sony, &wifi));
+        let ss = input_status(Source::Sdi, &sdi);
         // Keep SDK free-form messages on screen only. Log typed signal states.
         let signals = format!("{:?} / {:?} / {link} / {active:?}", wifi.signal, sdi.signal);
         if signals != self.last_signals {
@@ -1748,6 +1764,7 @@ impl Engine {
             "ble":self.ble_mode().then(|| self.ble.view()), "can_trial":self.ble_mode() && self.manual_ready() && self.ble.can_nudge(),
             "zoom_state":self.zoom_message(),"zoom_hold":self.zoom_held(),"can_verify_zoom":!self.ble_mode()&&self.zoom_held()&&self.ready()&&!self.intent&&self.jog_until.is_none()&&self.zoom().is_some(),
             "sony_device":self.last_device_ids[0],"sdi_device":self.last_device_ids[1],
+            "sony_support_error":self.sony_support_error,
             "challenge":challenge.map(|c|json!({"mac":c.mac,"fingerprint":c.fingerprint})),
             "ready":self.ready(),"target":self.matched.is_some(),"armed":self.armed,"reason":reason,"settings_warning":self.settings_warning,"return_wifi":self.route.can_return(self.cfg.mode,w),
             "viewport":vp,"boxes":boxes,"figures":raw,"scene":self.sim.as_ref().map(|s|s.scene),"pan":self.demand.pan,"tilt":self.demand.tilt,"zoom":self.zoom(),
@@ -1776,6 +1793,30 @@ fn source_name(s: Source) -> &'static str {
     match s {
         Source::Sony => "Wi-Fi",
         Source::Sdi => "AUX SDI",
+    }
+}
+
+fn input_status(source: Source, snap: &Snapshot) -> &str {
+    let error = snap.error.as_deref().unwrap_or("");
+    match snap.signal {
+        Signal::Disabled => "꺼짐",
+        Signal::Connecting if source == Source::Sony => "카메라 검색 중",
+        Signal::Connecting => "캡처 연결 중",
+        Signal::Live if Engine::live(snap) => "수신 중",
+        Signal::Live => "영상 지연",
+        Signal::Stopped => "정지",
+        Signal::Lost if error.is_empty() => "신호 없음",
+        Signal::Lost if source == Source::Sony => error,
+        Signal::Lost => match error {
+            "Select an SDI capture device" => "장비 설정에서 캡처 장치를 찾아 선택하세요.",
+            e if e.contains("permission") => {
+                "시스템 설정의 개인정보 보호 및 보안에서 카메라 접근을 허용하세요."
+            }
+            e if e.contains("unavailable") || e.contains("disconnected") => {
+                "선택한 캡처가 없습니다. USB 연결과 선택한 장치를 확인하세요."
+            }
+            _ => "신호 없음 · 캡처 연결과 ATEM AUX 출력을 확인하세요.",
+        },
     }
 }
 

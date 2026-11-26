@@ -96,6 +96,12 @@ impl Slot {
     }
     fn retry_after(&self, error: sony::Error) -> bool {
         match error {
+            sony::Error::Timeout => {
+                self.lose(
+                    "Sony 응답 시간이 초과됐습니다. 카메라와 Wi-Fi 연결을 확인하세요.".into(),
+                );
+                true
+            }
             sony::Error::Retry(e) => {
                 self.lose(e);
                 true
@@ -155,11 +161,16 @@ impl Slot {
                 },
                 result => Snapshot {
                     signal: Signal::Lost,
-                    error: Some(
-                        result
-                            .err()
-                            .unwrap_or_else(|| "Vision frame expired".into()),
-                    ),
+                    error: Some(match (source, result.err()) {
+                        (Source::Sony, Some(e)) => format!(
+                            "Wi-Fi 영상에서 인물을 분석하지 못했습니다. 입력을 확인하세요. ({e})"
+                        ),
+                        (Source::Sony, None) => {
+                            "Wi-Fi 영상 분석이 지연됐습니다. 네트워크와 영상 상태를 확인하세요."
+                                .into()
+                        }
+                        (Source::Sdi, e) => e.unwrap_or_else(|| "Vision frame expired".into()),
+                    }),
                     frame: None,
                 },
             };
@@ -167,14 +178,19 @@ impl Slot {
     }
     fn snapshot(&self) -> Snapshot {
         let s = self.state.lock().unwrap();
-        if s.snapshot
+        if let Some(frame) = s
+            .snapshot
             .frame
             .as_ref()
-            .is_some_and(|f| f.received_at.elapsed() > STALE)
+            .filter(|f| f.received_at.elapsed() > STALE)
         {
             return Snapshot {
                 signal: Signal::Lost,
-                error: Some("Last analyzed frame expired".into()),
+                error: Some(if frame.source == Source::Sony {
+                    "Wi-Fi 영상이 지연됐습니다. 카메라와 네트워크를 확인하세요.".into()
+                } else {
+                    "Last analyzed frame expired".into()
+                }),
                 frame: None,
             };
         }
@@ -210,7 +226,10 @@ fn receive(source: Source, mut config: Config, slot: &Slot, auth: Option<SonyAut
                     }
                     Ok(_) if last.elapsed() < STALE => {}
                     Ok(_) => {
-                        slot.lose("No fresh video sample within 2 s".into());
+                        slot.lose(match source {
+                            Source::Sony => "2초 동안 새 Wi-Fi 영상이 없습니다. 카메라와 네트워크를 확인하세요.",
+                            Source::Sdi => "No fresh video sample within 2 s",
+                        }.into());
                         break;
                     }
                     Err(e) => {

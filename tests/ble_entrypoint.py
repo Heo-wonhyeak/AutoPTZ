@@ -81,7 +81,7 @@ def check(binary, profile):
     assert not initial["ready"] and initial["zoom"] is None
     assert not app.calls("scan")
     mac = "010203040506"
-    app.action("settings", json.dumps({"invert_pan": True, "sony_id":"01:02:03:04:05:06"}))
+    app.action("settings", json.dumps({"invert_pan": True, "sony_id":"01:02:03:04:05:06", "sony_notice_v1_accepted": True}))
     app.connect()
     app.pick()
     app.wait(lambda v: v["target"])

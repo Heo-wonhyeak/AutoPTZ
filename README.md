@@ -2,22 +2,28 @@
 
 짐벌 옆 Apple Silicon 맥북이 FX30 Wi-Fi·기존 캡처에서 발표자를 인식하고, 운영자가 지정한 RS 3 Pro에 Bluetooth로 팬·틸트를 요청한다. 줌은 해당 연결에서 모터 쓰기와 위치 수신이 가능하고 운영자가 줌 링의 방향·범위를 확인한 경우에 사용한다. 중계석은 기존 현장망에서 macOS 화면 공유를 사용한다. 방송 HDMI와 컷 전환은 기존 ATEM이 맡는다. 추가 구매 0원 구성과 현장 정지 순서는 [현장운용 안내](docs/bluetooth-field.md)에 있다.
 
-## 실행
+## 운영자 · 앱 실행
 
-macOS, Xcode Command Line Tools, 최신 stable Rust와 Cargo가 필요하다. 현재 맥 아키텍처용 AppKit 앱을 만든다. 패키지의 최소 OS 설정은 macOS 12다. Sony SDK는 배포판의 OS 및 CPU 요구사항도 확인한다.
+Apple Silicon 맥에서 사용할 입력에 맞춰 v0.4.0 설치 파일 하나를 받으세요.
 
-```sh
-./scripts/package-macos.sh
-open "target/Auto PTZ.app"
-```
+| 사용할 입력 | 필요한 macOS | 설치 파일 |
+| --- | --- | --- |
+| Sony FX30 Wi-Fi 또는 Wi-Fi와 유선 캡처 병행 | 14.1 이상 | [AutoPTZ-0.4.0-macOS-arm64-WiFi.zip](https://github.com/Heo-wonhyeak/AutoPTZ/releases/download/v0.4.0/AutoPTZ-0.4.0-macOS-arm64-WiFi.zip) |
+| 유선 캡처·리허설 전용 (Sony 미포함) | 12 이상 | [AutoPTZ-0.4.0-macOS-arm64-Capture.zip](https://github.com/Heo-wonhyeak/AutoPTZ/releases/download/v0.4.0/AutoPTZ-0.4.0-macOS-arm64-Capture.zip) |
 
-Finder에서 `target/Auto PTZ.app`을 더블클릭해도 된다. 로컬 실행용 ad-hoc 서명을 사용한다. 첫 실행은 **리허설 · 모의 장비**, 실장비 전송 **Bluetooth**, 정지 상태다. 구버전 프로파일에 유선 주소가 저장돼 있으면 PEAK를 복원한다. 이후에는 입력 모드·운용 환경·장치·렌즈 설정을 복원하고 대상 선택과 구동 승인은 새로 받는다. 설정은 `~/Library/Application Support/AutoPTZ/settings.json`에 저장한다. 설정을 읽거나 검증할 수 없으면 같은 폴더에 원본을 `settings.invalid-<시각>.json`으로 보존하고 기본 리허설을 연다. 미리보기 아래에 보존 파일명이 표시된다. 원본을 보존할 수 없으면 앱이 오류를 표시한다.
+ZIP을 풀고 Finder에서 앱을 응용 프로그램 폴더로 옮겨 엽니다. Wi-Fi판의 `Auto PTZ Wi-Fi.app`에는 FX30 연결에 필요한 Sony 정식 런타임이 들어 있어 별도 SDK나 드라이버를 설치할 필요가 없습니다.
+
+처음 연결할 때는 현장 가이드 HTML을 내려받아 브라우저로 여세요. 릴리즈 페이지에는 설치 파일의 SHA-256 확인값과 사용 조건이 있습니다. [현장 가이드 다운로드](https://github.com/Heo-wonhyeak/AutoPTZ/releases/download/v0.4.0/AutoPTZ-0.4.0-field-guide.html) · [v0.4.0 릴리즈 페이지](https://github.com/Heo-wonhyeak/AutoPTZ/releases/tag/v0.4.0)
+
+처음 열 때 macOS가 개발자를 확인할 수 없다고 표시하면 배포자에게 받은 원본인지 확인합니다. 출처와 무결성을 확인한 앱은 한 번 열기를 시도한 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 선택하고 확인 창에서 **열기**를 누릅니다. 손상 또는 악성 소프트웨어 경고가 뜨면 배포자에게 설치본을 확인하세요. [Apple의 Mac 앱 열기 안내](https://support.apple.com/ko-kr/102445)
+
+첫 실행은 **리허설 · 모의 장비**, 실장비 전송 **Bluetooth**, 정지 상태다. 구버전 프로파일에 유선 주소가 저장돼 있으면 PEAK를 복원한다. 이후에는 입력 모드·운용 환경·장치·렌즈 설정을 복원하고 대상 선택과 구동 승인은 새로 받는다. 설정은 `~/Library/Application Support/AutoPTZ/settings.json`에 저장한다. 설정을 읽거나 검증할 수 없으면 같은 폴더에 원본을 `settings.invalid-<시각>.json`으로 보존하고 기본 리허설을 연다. 미리보기 아래에 보존 파일명이 표시된다. 원본을 보존할 수 없으면 앱이 오류를 표시한다.
 
 ## 장비 없이 직접 확인
 
 1. 오른쪽 위의 운용 환경이 **리허설 · 모의 장비**인지 확인한다. 왼쪽 화면에서 청록색 발표자의 몸통을 클릭하고 오른쪽 **추적 시작**을 누른다. 시작하면 선택 테두리의 머리 높이에 목표 점선이 나타난다. 오른쪽에는 현재·목표 여백, 팬·틸트 속도와 가상 렌즈 위치가 표시된다.
 2. 오른쪽 아래 **리허설 장면**에서 보행·손 들기·교차·가림·거리 변화를 고른다. 손을 들어도 머리 기준선은 그대로다. 다른 사람이 겹쳐서 동일인 판단이 모호해지면 다시 지정한다. 한 명만 잠깐 가려졌다면 구동을 멈추고 짧은 시간 안에 일치하는 새 관측 세 장을 확인한다.
-3. **Wi-Fi 우선 + SDI 자동 대체**에서 **Wi-Fi 차단**을 누른다. AUX가 유효하면 전환과 함께 정지한다. 새 화면에서 같은 발표자를 다시 클릭하고 시작한다. **Wi-Fi 복원**만 누르면 AUX를 유지한다. 왼쪽 아래 **Wi-Fi로 복귀**를 눌러야 전환된다.
+3. **Wi-Fi 우선 + 유선 자동 대체**에서 **Wi-Fi 차단**을 누른다. AUX가 유효하면 전환과 함께 정지한다. 새 화면에서 같은 발표자를 다시 클릭하고 시작한다. **Wi-Fi 복원**만 누르면 AUX를 유지한다. 왼쪽 아래 **Wi-Fi로 복귀**를 눌러야 전환된다.
 4. **줌 시간 초과**로 줌만 보류되는 상황을 만든다. 오른쪽에 목표 위치와 보류 사유가 표시되고 팬·틸트는 계속 동작한다. **긴급 정지** 후 **렌즈 확인 · 줌 보류 해제**로 가상 보류를 해제할 수 있다.
 5. **제어선 단절** 후 복원해도 구동은 정지 상태다. **수동 전환**, **긴급 정지** 또는 Esc로 제어를 해제한다. 재개는 다시 클릭한 후 **추적 시작**으로 한다. 창 포커스를 잃으면 누르고 있던 수동 팬·틸트·줌이 해제된다. 창 최소화 중에도 이미 시작한 자동 추적은 계속된다. 창 닫기와 ⌘Q는 정지 후 앱을 종료한다.
 
@@ -36,7 +42,7 @@ Finder에서 `target/Auto PTZ.app`을 더블클릭해도 된다. 로컬 실행�
 따로 보관할 연습 설정이 필요하면 아래 명령으로 실행한다. 이 실행에서는 실장비 전환이 잠긴다.
 
 ```sh
-open -n "target/Auto PTZ.app" --args --isolated-rehearsal "$TMPDIR/autoptz-practice"
+open -n "/Applications/Auto PTZ Wi-Fi.app" --args --isolated-rehearsal "$TMPDIR/autoptz-practice"
 ```
 
 ## 현장 연결
@@ -54,21 +60,17 @@ open -n "target/Auto PTZ.app" --args --isolated-rehearsal "$TMPDIR/autoptz-pract
 
 | 분석 입력 | 열리는 장치와 복구 |
 | --- | --- |
-| Wi-Fi 전용 | Sony 입력 하나를 연다. 장애 시 정지하고 같은 카메라의 복귀를 기다린다. |
-| Wi-Fi 우선 + SDI 자동 대체 | 두 입력의 최신 프레임을 독립적으로 받는다. 시작할 때 Sony가 연결 중이면 최대 3초 기다린다. 이 안에 Wi-Fi 영상이 오면 Wi-Fi로 시작한다. 연결 실패가 확인되거나 3초가 지나면 유효한 AUX를 사용한다. 운용 중 Wi-Fi가 끊기면 즉시 대체한다. AUX로 대체한 뒤에는 Wi-Fi 수동 복귀를 기다린다. |
-| SDI 전용 | 지정한 AVFoundation 장치만 연다. Sony 헬퍼 실행이나 Sony 재연결 작업 없이 같은 캡처를 기다린다. |
+| Sony Wi-Fi 전용 | Sony 입력 하나를 연다. 장애 시 정지하고 같은 카메라의 복귀를 기다린다. |
+| Wi-Fi 우선 + 유선 자동 대체 | 두 입력의 최신 프레임을 독립적으로 받는다. 시작할 때 Sony가 연결 중이면 최대 3초 기다린다. 이 안에 Wi-Fi 영상이 오면 Wi-Fi로 시작한다. 연결 실패가 확인되거나 3초가 지나면 유효한 AUX를 사용한다. 운용 중 Wi-Fi가 끊기면 즉시 대체한다. AUX로 대체한 뒤에는 Wi-Fi 수동 복귀를 기다린다. |
+| 유선 캡처 전용 | 지정한 AVFoundation 장치만 연다. Sony 헬퍼 실행이나 Sony 재연결 작업 없이 같은 캡처를 기다린다. |
 
-- **Sony FX30**. 맥과 카메라를 같은 Wi-Fi에 연결하고 Imaging Edge Remote 세션을 종료한다. Sony Camera Remote SDK의 헤더와 런타임을 준비한 뒤 아래 명령으로 전용 헬퍼를 설치한다. 첫 번째 인수는 `CameraRemote_SDK.h` 위치, 두 번째 인수는 `libCr_Core.dylib`와 `CrAdapter/`가 있는 위치다. 설치된 헬퍼가 구형이면 영상 담당 설치 안내에 따라 새 디렉터리에 설치한 뒤 **영상 장치 → Sony SDK 헬퍼 경로**를 지정한다. [영상 연동 API](crates/video/API.md)
-- **Sony 접근 인증**. 실장비 환경에서 Wi-Fi를 사용하는 모드를 고른다. 카메라가 인증을 요구하면 오른쪽 **Sony 카메라 인증…**이 활성화된다. 카메라 본체의 *Access Authen. Info*에서 화면의 MAC·Base64 지문을 대조하고, 카메라 사용자 이름·암호를 입력한 뒤 **지문 확인 후 연결**을 누른다. 최초 성공 MAC은 설정의 **Sony 카메라 MAC**에 고정된다. 설정 창이 이미 열려 있어도 해당 필드를 편집하지 않았다면 새 고정값을 유지한다. 오른쪽 **연결한 Sony MAC**은 실제로 연 장치다. 사용자 이름과 암호는 현재 입력 세션의 메모리와 헬퍼 전용 소켓에서만 사용한다. 앱 재실행이나 입력을 다시 연 뒤에는 카메라가 요구하는 인증을 다시 진행한다. 지문이나 카메라 보안 설정을 바꿨다면 **입력 다시 열기**로 새 인증 요청을 받는다. [FX30 원격 촬영 및 접근 인증](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000884035.html)
-- **AUX SDI**. FX30 HDMI를 기존 ATEM 입력에 연결하고 해당 카메라를 여유 AUX에 고정한다. AUX SDI OUT → 75Ω BNC → SDI 캡처 → 맥 USB 순서다. **실장비 · 현장 입력 → 장비 설정… → 영상 장치 → 캡처 장치 찾기**에서 캡처를 선택하고 ATEM 카메라 번호를 적는다. macOS가 요청하면 카메라 접근을 허용한다. 시스템이 실제로 연 SDI 고유 ID가 오른쪽에 표시된다. HDMI와 Wi-Fi를 함께 사용할 수 있는지 해당 포맷으로 시험한다.
+- **Sony FX30**. 맥과 FX30을 같은 Wi-Fi에 연결하고 카메라에서 PC 원격을 켭니다. 다른 원격 앱의 세션을 종료합니다. **실장비 → 장비 설정… → 영상 장치**에서 Sony Wi-Fi 모드를 고르고 사용 안내를 확인한 뒤 저장합니다. 이전에 지정한 헬퍼가 있으면 **장치 상세 → 앱 기본 연결 사용**을 누르고 저장해 내장 연결로 전환할 수 있습니다.
+- **Sony 접근 인증**. 실장비 환경에서 Wi-Fi를 사용하는 모드를 고른다. 카메라가 인증을 요구하면 오른쪽 **Sony 카메라 인증…**이 활성화된다. 카메라 본체의 *Access Authen. Info*에서 화면의 MAC·Base64 지문을 대조하고, 카메라 사용자 이름·암호를 입력한 뒤 **지문 확인 후 연결**을 누른다. 최초 성공 MAC은 설정의 **Sony 카메라 MAC**에 고정된다. 설정 창이 이미 열려 있어도 해당 필드를 편집하지 않았다면 새 고정값을 유지한다. 오른쪽 **최근 연결한 Sony MAC**은 마지막으로 연 장치다. 사용자 이름과 암호는 현재 입력 세션의 메모리와 헬퍼 전용 소켓에서만 사용한다. 앱 재실행이나 입력을 다시 연 뒤에는 카메라가 요구하는 인증을 다시 진행한다. 지문이나 카메라 보안 설정을 바꿨다면 **입력 다시 열기**로 새 인증 요청을 받는다. [FX30 원격 촬영 및 접근 인증](https://helpguide.sony.net/ilc/2220/v1/en/contents/TP1000884035.html)
+- **AUX SDI**. FX30 HDMI를 기존 ATEM 입력에 연결하고 해당 카메라를 여유 AUX에 고정한다. AUX SDI OUT → 75Ω BNC → SDI 캡처 → 맥 USB 순서다. **실장비 · 현장 입력 → 장비 설정… → 영상 장치 → 캡처 장치 찾기**에서 캡처를 선택하고 **장치 상세**에서 ATEM 입력을 기록한다. macOS가 요청하면 카메라 접근을 허용한다. 시스템이 실제로 연 SDI 고유 ID가 오른쪽에 표시된다. HDMI와 Wi-Fi를 함께 사용할 수 있는지 해당 포맷으로 시험한다.
 - **영상 영역**. **화면 영역** 탭에서 Wi-Fi와 SDI 각각의 왼쪽·위·너비·높이(0~1)와 좌우 반전을 설정한다. 영상 입력은 사람이 똑바로 선 방향으로 설치한다. 머리 윗선·몸통·클릭 좌표·오버레이에 같은 영역을 적용한다. 입력 장애·영상 지연과 짐벌 연결 상태는 왼쪽 아래에서 따로 확인한다. 길게 표시되는 장치 오류와 고유 ID는 항목 위에 포인터를 올려 전체 내용을 볼 수 있다.
 - **기존 PEAK 유선 프로파일**. 맥의 유선 Ethernet → PEAK PCAN-Ethernet Gateway DR → 짧은 CAN → RS 3 Pro 순서다. 맥과 게이트웨이 IPv4 주소·UDP 포트를 **짐벌 제어** 탭에 지정한다. 게이트웨이의 역방향 경로는 맥의 유선 수신 주소를 가리킨다. 두 주소를 비워 두면 영상만 사용할 수 있다. 짧은 배선으로 조회·저속 팬·틸트·정지부터 확인하고 현장 30m 구간으로 옮긴다. [짐벌 연동 및 게이트웨이 설정](crates/gimbal/API.md)
 - **PEAK 광학 줌 프로파일**. FX30의 연속 AF를 쓰고 RS Focus Motor (2022)를 줌 링에 맞춘다. **렌즈 보정** 탭에서 Sony 70–350mm 또는 Tamron 70–180mm를 고른다. 기계 끝에 여유를 두고 실측한 광각·중간·망원 모터 위치와 각 지점의 가로 화각을 입력한 후 실측 확인을 체크한다. 역방향으로 장착한 프로파일도 저장할 수 있다. 렌즈 재장착 때는 보정을 재확인한다. 모터 피드백 부재·미보정 시 팬·틸트만 사용한다.
 - **PEAK 줌 보류**. 모터 목표가 제한 시간 안에 허용 오차에 도달하지 않거나, 모터가 나타내는 화각 변화와 인물 크기가 연속해서 어긋나면 새 줌 단계를 보류한다. 운영 중 보류 사유는 오른쪽 팬·틸트 수치 아래에 표시된다. 실장비의 보류는 렌즈별로 저장된다. 정지한 뒤 기어와 링, 실측 보정, 현재 위치를 확인하고 **렌즈 확인 · 줌 보류 해제**를 누른다.
-
-```sh
-python3 crates/video/sony/install.py /path/to/app/CRSDK /path/to/external/crsdk
-```
 
 ## 추적·구도·로그
 
@@ -79,6 +81,42 @@ python3 crates/video/sony/install.py /path/to/app/CRSDK /path/to/external/crsdk
 입력과 짐벌은 Rust 백그라운드 작업이 소유하고 AppKit은 최신 결과만 그린다. 입력 다시 열기·분석 입력 모드 변경·같은 카메라의 Sony 재인증 때는 구동을 멈추고 새 지정을 기다린다. BLE 연결이 정상이고 장치와 방향 설정이 같으면 해당 세션의 시운전 확인을 유지한다. PEAK는 기존에 연결 중이거나 연결됐던 짐벌의 상태를 새로 조회하며, 재개하려면 다시 지정하고 시작한다. 앱 종료 시 BLE의 로컬 0속도 쓰기가 대기 중이면 제어 스레드가 최대 200ms 동안 처리 상태를 확인한 뒤 연결을 닫는다. 무선 혼잡이나 단절 시 현장에서 물리 정지를 확인한다. 잠자기·복귀 알림, 제어 단절, 처리 지연은 구동 승인을 해제한다. 짐벌 유선 단절 중 이미 장비에 전달된 모터 단계의 물리적 잔여 이동량은 실측 대상이다.
 
 수동 시작·누름 갱신과 해제는 `jog`와 `jog_stop`, 추적 시작 시 입력·순번·프레임 나이·측정값·목표는 `tracking_start`에 남는다. 운영 로그는 같은 설정 폴더의 `operation.jsonl`에 기록하고 4MiB마다 직전 파일 한 개를 보존한다. `opened_devices`는 실제 성공 ID, `inputs`는 입력과 제어 상태, `stop`은 정지 사유다. `pick`에는 클릭한 소스·순번·프레임 나이(`age_ms`)·지정 성공 여부(`accepted`)가 남는다. `command`에는 소스·프레임 순번·수신 시각·헤드룸·판정 목표가 들어간다. `sent`에는 실제 전송 프레임과 송신 시각, `feedback`에는 조회·응답 시각과 장비 관측값이 들어간다. `*_us`는 해당 앱 실행의 단조 시각 기준이다. 소켓 송신, 장비 응답, 실제 카메라 움직임은 각각 따로 측정한다. BLE의 `ble_nudge`와 `ble_command`는 전송 계층에 넘긴 저속 입력·프레임 명령을 기록한다. `sent`·자세·모터 피드백은 PEAK 경로의 기록이다. 일반 운영에서 원본 영상은 저장하지 않는다.
+
+## 배포자 · macOS 앱 만들기
+
+Apple Silicon 맥에 Xcode Command Line Tools, Rust/Cargo와 Python 3.9 이상을 준비합니다. SDK 인자 없이 실행하면 최소 macOS 12의 캡처용 앱을 만듭니다. 출력 경로를 생략하면 판별 문구가 붙은 파일명을 사용합니다. 기존 앱을 보존하므로 다시 빌드할 때는 새 출력 경로를 지정합니다.
+
+```sh
+./scripts/package-macos.sh
+```
+
+**Sony Wi-Fi 내장판을 만들 때**는 배포자가 직접 취득한 macOS SDK 원본 ZIP 또는 tar를 사용합니다. 한국 신청 창구는 Sony 공식 배포 안내에 있습니다. 원본 인수 시 배포 지침에서 재배포 허용 라이브러리, 필요한 의존 파일, 지원 OS, 모든 타사 고지와 개별 라이선스 의무를 확인합니다. 같은 원본에서 `app/CRSDK` 헤더, `external/crsdk/libCr_Core.dylib`, `CrAdapter`의 IP 어댑터와 의존 라이브러리를 사용합니다. [Sony 공식 배포 안내](https://support.d-imaging.sony.co.jp/app/sdk/en/index.html)
+
+SDK 2.02.00 macOS판은 아래 인수 기록을 사용합니다. 빌드 스크립트에 바깥쪽 원본 ZIP을 그대로 전달하세요. 스크립트는 원본 전체의 SHA-256을 먼저 검증하고, 그 안의 `RemoteCli.zip`에서 공식 헤더와 코어·IP 어댑터·SSH 라이브러리를 가져옵니다. 앱에는 이 세 라이브러리와 배포용 고지가 들어갑니다. 유선 캡처는 macOS AVFoundation을 사용합니다. 고지 목록의 경로는 빌드가 중첩 ZIP에서 꺼낸 파일 기준입니다. `OSS-notices.md`는 샘플 README의 OSS 고지 절을 보존합니다.
+
+```json
+{
+  "purpose": "sony-sdk-release",
+  "archive_sha256": "572a5e6da8c190e6fb9a82377153d87ba3e53b4de24e52830365e1a88198ad41",
+  "min_macos": "14.1",
+  "notices": [
+    "RemoteCli/OSS-notices.md",
+    "SourceCodeOfOpenSourceSoftware/libssh2/COPYING",
+    "SourceCodeOfOpenSourceSoftware/openssl/LICENSE.txt"
+  ]
+}
+```
+
+```sh
+./scripts/package-macos.sh "target/Auto PTZ Wi-Fi.app" \
+  --sony-sdk "/정식 원본/Sony macOS SDK.zip" --release-manifest "/배포 기록/Sony 승인.json"
+```
+
+배포 단위는 라이브러리를 통합한 서명된 앱입니다. 헬퍼·SDK를 별도 배포하거나 헤더·샘플을 설치용 ZIP에 넣지 마세요. 앱 내부 `Contents/Resources/Sony-Licenses`에 구성요소 원본 고지와 사용 조건을 포함합니다. 사용 허락 전에 최종 사용자에게 해당 지역의 제조사 보증 조건, 금지 용도와 양도 제한을 설명하고 동의를 받으며 지원 창구는 앱 제공자가 맡습니다. [Sony 사용권](https://support.d-imaging.sony.co.jp/app/sdk/licenseagreement/en.html)
+
+패키징은 Apple Silicon 코드, dylib 경로와 서명, 앱 전체 서명을 검사합니다. 격리된 홈에서 IP·SSH 라이브러리를 열고 SDK를 초기화·종료합니다. 서명은 로컬 ad-hoc 방식입니다. 시험 전용 빌드는 `--test-sdk`를 사용하며 파일명과 앱 표시 이름에 `TEST`가 붙습니다. 설치용 ZIP은 정식 SDK와 최종 UI를 결합해 검증한 앱으로 만듭니다. [영상 패키징 및 기존 헬퍼](crates/video/API.md)
+
+출력 위치, SDK 원본, 승인 기록의 상대 경로는 스크립트를 호출한 폴더 기준입니다. 시험용 옵션은 `scripts/package-macos.sh --help`에서 볼 수 있습니다. `--notice`는 시험용 압축 안에 있는 고지의 상대 경로이며 여러 파일이면 반복해서 지정합니다.
 
 ## 검증과 현장 수용 시험
 

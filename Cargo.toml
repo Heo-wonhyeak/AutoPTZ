@@ -1,6 +1,6 @@
 [package]
 name = "autoptz"
-version = "0.1.1"
+version = "0.4.0"
 edition = "2021"
 build = "macos/build.rs"
 description = "발표자 자동 프레이밍 macOS 운영 앱"

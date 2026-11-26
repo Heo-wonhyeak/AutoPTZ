@@ -9,6 +9,7 @@ mod stream;
 
 pub use apple::{detect, list_sdi};
 pub use auth::SonyAuth;
+pub use sony::sony_connection_support;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SonyChallenge {
     pub mac: String,

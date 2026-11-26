@@ -4,7 +4,7 @@
 static id safe(id v, id fallback) {
   return (!v || v == NSNull.null) ? fallback : v;
 }
-static NSArray *modes(void) { return @[ @"Wifi", @"Auto", @"Sdi" ]; }
+NSArray<NSString *> *inputModes(void) { return @[ @"Wifi", @"Auto", @"Sdi" ]; }
 static NSArray *shots(void) { return @[@"Current", @"Full", @"Knee", @"Waist", @"Bust"]; }
 static NSArray *jogActions(void) {
   return @[@"pan_left", @"pan_right", @"tilt_up", @"tilt_down", @"zoom_out", @"zoom_in"];
@@ -34,6 +34,10 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
   p.action = action;
   p.accessibilityLabel = name;
   return p;
+}
+NSPopUpButton *inputModeMenu(id target, SEL action) {
+  return popup(@[@"Sony Wi-Fi 전용", @"Wi-Fi 우선 + 유선 자동 대체", @"유선 캡처 전용"],
+               target, action, @"분석 입력");
 }
 @interface Operator : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property App *app;
@@ -175,8 +179,7 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
   _asideTitle = label(@"프레이밍 제어", 17, NSFontWeightSemibold, fg);
   _target = label(@"", 12, NSFontWeightMedium, mint);
   _modeLabel = label(@"분석 입력", 12, NSFontWeightSemibold, muted);
-  _mode = popup(@[ @"Wi-Fi 전용", @"Wi-Fi 우선 + SDI 자동 대체", @"SDI 전용" ],
-                self, @selector(mode:), @"분석 입력");
+  _mode = inputModeMenu(self, @selector(mode:));
   _shotLabel = label(@"샷 크기", 12, NSFontWeightSemibold, muted);
   _shot =
       popup(@[@"현재 구도 유지", @"풀샷 · 발끝", @"니샷 · 무릎", @"웨이스트샷 · 허리", @"바스트샷 · 가슴"],
@@ -402,6 +405,7 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
     _epochShownAt = NSProcessInfo.processInfo.systemUptime;
   _state = d;
   [_panel refreshBluetooth:d];
+  [_panel refreshVideo:d];
   NSDictionary *cfg = d[@"settings"];
   if (!cfg)
     return;
@@ -438,7 +442,7 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
   [_preview setNeedsDisplay:YES];
   [_env selectItemAtIndex:sim ? 0 : 1];
   _env.enabled = ![d[@"force_sim"] boolValue];
-  [_mode selectItemAtIndex:[modes() indexOfObject:cfg[@"mode"]]];
+  [_mode selectItemAtIndex:[inputModes() indexOfObject:cfg[@"mode"]]];
   [_shot selectItemAtIndex:[shots() indexOfObject:cfg[@"shot"]]];
   BOOL current = [cfg[@"shot"] isEqual:@"Current"];
   _shot.toolTip = @"현재 구도 유지는 시작 순간의 여백과 인물 크기를 함께 기억합니다. 프리셋은 선택한 신체 부위를 화면 하단에 맞춥니다.";
@@ -530,12 +534,17 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
     v.hidden = !sim;
   for (NSView *v in @[ _auth, _videoRestart, _sonyId, _sdiId ])
     v.hidden = sim;
-  _auth.enabled = [d[@"challenge"] isKindOfClass:NSDictionary.class];
+  BOOL wifiAvailable = d[@"sony_support_error"] == NSNull.null;
+  BOOL challenge = [d[@"challenge"] isKindOfClass:NSDictionary.class];
+  BOOL needsNotice = !sim && ![cfg[@"mode"] isEqual:@"Sdi"] && wifiAvailable && ![cfg[@"sony_notice_v1_accepted"] boolValue];
+  _auth.title = needsNotice ? @"Sony Wi-Fi 사용 안내…" : @"Sony 카메라 인증…";
+  _auth.hidden = sim || [cfg[@"mode"] isEqual:@"Sdi"] || (!wifiAvailable && !challenge);
+  _auth.enabled = needsNotice || challenge;
   _sonyId.stringValue =
-      [NSString stringWithFormat:@"연결한 Sony MAC  %@",
+      [NSString stringWithFormat:@"최근 연결한 Sony MAC  %@",
                                  safe(d[@"sony_device"], @"없음")];
   _sdiId.stringValue = [NSString
-      stringWithFormat:@"연결한 SDI ID  %@", safe(d[@"sdi_device"], @"없음")];
+      stringWithFormat:@"최근 연결한 캡처 ID  %@", safe(d[@"sdi_device"], @"없음")];
   _sdiId.toolTip = _sdiId.stringValue;
   if (sim && [d[@"scene"] isKindOfClass:NSString.class])
     [_scene selectItemAtIndex:[scenes() indexOfObject:d[@"scene"]]];
@@ -604,7 +613,7 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
   } else [self send:@"reconnect" value:@""];
 }
 - (void)mode:(id)sender {
-  [self send:@"mode" value:modes()[_mode.indexOfSelectedItem]];
+  [self send:@"mode" value:inputModes()[_mode.indexOfSelectedItem]];
 }
 - (void)shot:(id)sender {
   [self send:@"shot" value:shots()[_shot.indexOfSelectedItem]];
@@ -634,6 +643,13 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
   [self send:@"restart_video" value:@""];
 }
 - (void)authenticate:(id)sender {
+  if (![_state[@"settings"][@"sony_notice_v1_accepted"] boolValue]) {
+    if (_state[@"sony_support_error"] != NSNull.null) return;
+    [_panel showSonyNotice:_window accepted:^{
+      [self send:@"settings" value:@"{\"sony_notice_v1_accepted\":true}"];
+    }];
+    return;
+  }
   NSDictionary *challenge = safe(_state[@"challenge"], nil);
   if (!challenge)
     return;
@@ -641,9 +657,9 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
   NSAlert *alert = [NSAlert new];
   alert.messageText = @"Sony 카메라 인증";
   alert.informativeText = [NSString
-      stringWithFormat:@"카메라 본체의 Access Authen. Info에서 MAC과 지문을 "
-                       @"대조하세요.\n\nMAC   %@\n지문   %@\n\n이 연결에 "
-                       @"사용할 카메라 계정을 입력하세요.",
+      stringWithFormat:@"카메라 본체에서 ‘네트워크 설정 → 액세스 인증 정보’를 열고 "
+                       @"아래 MAC과 지문이 일치하는지 확인하세요.\n\nMAC   %@\n지문   %@\n\n"
+                       @"일치하면 본체에 표시된 사용자 이름과 암호를 입력하세요.",
                        challenge[@"mac"], challenge[@"fingerprint"]];
   [alert addButtonWithTitle:@"지문 확인 후 연결"];
   [alert addButtonWithTitle:@"취소"];
@@ -684,7 +700,7 @@ static NSPopUpButton *popup(NSArray *items, id target, SEL action,
 - (void)settings:(id)sender {
   NSDictionary *original = _state[@"settings"];
   [_panel show:_window
-      settings:original
+         state:_state
          apply:^NSString *(NSDictionary *next) {
            NSMutableDictionary *edits = [NSMutableDictionary new];
            for (NSString *key in next) {

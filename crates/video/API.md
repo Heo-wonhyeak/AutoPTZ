@@ -9,7 +9,7 @@ let config = Config {
     mode: Mode::SdiOnly,                    // WifiOnly, WifiPreferred, SdiOnly
     sdi_id: Some("saved AVFoundation uniqueID".into()),
     sony_id: None,                         // Wi-Fi 장치 MAC. None이면 네트워크 후보가 정확히 하나여야 함
-    sony_helper: None,                     // 설치한 선택적 Sony 헬퍼의 절대 경로 (PathBuf)
+    sony_helper: None,                     // None이면 앱 내장 헬퍼 자동 선택. 기존 독립 헬퍼는 절대 경로 지정
 };
 let inputs = Inputs::start(config)?;
 let sdi = inputs.snapshot(Source::Sdi);    // Source::Sony도 독립적으로 조회
@@ -42,16 +42,26 @@ Apple 네이티브 경로는 macOS 12 이상과 Xcode Command Line Tools를 사�
 
 두 입력은 최신 수신 샘플 하나씩만 분석 대기열에 둔다. Vision이 포즈와 사람 분할 마스크를 구하고 눈 위치 주변에서 머리 윗선을 찾는다. 눈·어깨·윤곽이 불충분하거나 관측된 손목·팔꿈치 또는 다른 인물의 영역이 머리 표본 열과 겹치면 head_top이 None이다. 가려져 검출되지 않은 인물·관절이나 마이크 단독 윤곽은 현장에서 검증해야 한다. 몸통 RGB와 포즈는 입력 전환 후 대상 재확인의 단서다. 센서 회전, 미러링, 레터박스에 대한 설치별 보정은 소비자가 적용한다. Sony 시각은 SDK 최신 프레임 요청 직전의 단조 시각을 보수적으로 사용한다.
 
-### Sony SDK 선택 설치
+### Sony Wi-Fi 패키지와 기존 독립 헬퍼
 
-[Sony 배포 페이지](https://support.d-imaging.sony.co.jp/app/sdk/en/)에서 macOS용 SDK를 받아 압축을 푼다. `CameraRemote_SDK.h`가 있는 헤더 디렉터리와 `libCr_Core.dylib`, `CrAdapter/`가 있는 같은 배포판의 런타임 디렉터리를 지정한다. macOS 요구 버전은 사용한 SDK에도 맞아야 한다.
+`sony_connection_support(&Config) -> Result<(), String>`는 Wi-Fi 사용 안내를 띄우기 전에 설치 상태를 확인한다. 실제 입력과 같은 경로 선택, 파일 및 실행 권한 검사를 사용하고 내장판의 코어와 IP 어댑터 파일을 확인한다. 이 조회는 프로세스 시작, 라이브러리 로딩, 네트워크 및 장치 접근을 수행하지 않는다. UI는 실패 시 반환된 한국어 조치 문구를 그대로 표시한다. 입력을 연 후에는 Sony `Snapshot.error`에 표시용 문구가 있고, 인증 대화상자에 필요한 장치 정보는 `sony_challenge()`에서 조회한다. 이전 프로토콜 2의 영어 메시지는 영상 모듈이 수신할 때 변환한다. 헬퍼 최초 응답이 지연되면 자동 재시도하며, 최초 응답 전에 종료하거나 호환되지 않는 버전을 보내면 설정 수정을 기다린다.
+
+앱은 명시적인 `Config.sony_helper`가 있으면 그 경로를 사용한다. 기본값이면 현재 앱의 `Contents/MacOS/autoptz-sony`를 먼저 찾는다. SDK 미포함 앱이나 Cargo 실행에서는 기존 기본 설치 위치인 `~/Library/Application Support/AutoPTZ/Sony/autoptz-sony`도 지원한다. 명시한 경로가 잘못되면 설정 수정 안내를 표시한다. [배포용 빌드 절차](../../README.md#배포자--macos-앱-만들기)
+
+내장 헬퍼는 `@executable_path/../Frameworks`에서 코어를 로드한다. 공식 SDK 2.02의 중첩 ZIP으로 만든 Wi-Fi판(`sony_nested_wifi`)은 `~/Library/Preferences`를 만든 뒤 그곳을 작업 디렉터리로 쓴다. 새 사용자 홈에서도 SDK가 `Camera Remote SDK/Preference.xml`을 사용자 환경설정 폴더에 기록하므로 앱 서명이 유지된다.
+
+패키징과 Wi-Fi 입력 시작 시 같은 헬퍼가 앱의 `Contents/Frameworks/CrAdapter`에서 IP 어댑터와 `libssh2.dylib`를 각각 절대 경로로 열고 닫아 로드를 확인한다. 2.02판의 패키징 검사(`--check-bundled-runtime`)는 이어서 SDK의 `Init()`과 `Release()`가 모두 성공하면 끝난다. 카메라 검색은 실제 입력 경로에서 `EnumCameraObjects`를 호출할 때 시작한다. 기존 단층 SDK 내장판과 시험 내장판은 앱 루트를 작업 디렉터리로 쓰며, 패키징 검사는 IP 어댑터 로드까지 수행한다.
+
+**FX30 현장 확인.** 접근 인증을 켠 FX30에 처음 연결할 때 본체 지문을 대조하고 인증 성공과 첫 라이브뷰 프레임 수신을 확인한다. 배포 담당자가 SSH 로딩 경로를 점검할 때는 헬퍼 사전검사와 SDK의 실제 지문 조회·인증 호출을 구분해, 후자에서 사용한 `libssh2.dylib`가 앱의 `Contents/Frameworks/CrAdapter`에 있는지 기록한다. 앱은 헬퍼에 `HOME`과 `TMPDIR`만 전달하므로 로더 추적은 헬퍼 프로세스를 대상으로 한다. 이번 장비 없는 검사에서 확인한 SSH 라이브러리 경로는 헬퍼가 사전검사에서 직접 연 경로다.
+
+배포 스크립트는 승인 기록의 원본 SHA-256을 검증하고, 각 라이브러리 사본을 원본 바이트와 대조한다. 모든 슬라이스의 서명이 유효하면 그대로 보존한다. 미서명 슬라이스가 있는 universal 사본은 arm64만 추출하며, arm64 자체가 미서명이면 **번들 사본에만** ad-hoc 서명한다. 기존 서명이 손상된 파일은 빌드를 중단한다. 배포 담당자는 해당 버전의 사용 지침이 이 배치를 허용하는지 인수 시 확인한다. 이 절차에서 붙이는 앱·사본 서명은 로컬 실행용이며, 제조사 출처 확인은 정식 인수와 승인 기록에서 이뤄진다.
+
+독립 헬퍼를 유지하는 개발자는 동일 SDK의 헤더 디렉터리와 런타임 디렉터리로 기존 설치 명령을 사용할 수 있다. 세 번째 인수는 새 설치 디렉터리다.
 
 ```sh
 python3 crates/video/sony/install.py /path/to/app/CRSDK /path/to/external/crsdk
 ```
 
-기본 설치 경로는 `~/Library/Application Support/AutoPTZ/Sony/autoptz-sony`다. 세 번째 인수로 새 설치 디렉터리를 지정하면 실행 파일의 절대 경로를 Config.sony_helper에 넣는다. 설치 스크립트는 기존 설치 폴더를 보존한다. 기본 Cargo 빌드에는 Sony 헤더·런타임이 필요하지 않다. Wi-Fi 모드의 헬퍼만 SDK를 초기화하고 IP 장치를 열어 JPEG를 요청한다. 저장한 MAC이 없으면 IP 카메라 한 대만 허용하고 첫 연결의 MAC을 해당 Inputs 인스턴스의 재연결에 고정한다. 앱 재시작 후에도 특정 카메라로 고정하려면 sony_id를 저장한다. 프로토콜 2 헬퍼와 앱을 함께 설치한다. 인증 정보는 전용 소켓을 거쳐 전달하고 헬퍼는 Connect 콜백 처리 후 버퍼를 지운다. 앱은 같은 카메라 재접속에 필요한 기간 동안 인증 정보를 메모리에 유지한다.
+Wi-Fi 모드의 헬퍼만 SDK를 초기화하고 IP 장치를 열어 JPEG를 요청한다. 저장한 MAC이 없으면 IP 카메라 한 대만 허용하고 첫 연결의 MAC을 해당 Inputs 인스턴스의 재연결에 고정한다. 앱 재시작 후에도 특정 카메라로 고정하려면 sony_id를 저장한다. 프로토콜 2 헬퍼와 앱을 함께 설치한다. 인증 정보는 전용 소켓을 거쳐 전달하고 헬퍼는 Connect 콜백 처리 후 버퍼를 지운다. 앱은 같은 카메라 재접속에 필요한 기간 동안 인증 정보를 메모리에 유지한다.
 
 헬퍼는 SDK 콜백으로 연결을 확인하고, SDK 내부 재연결을 끈 상태에서 라이브뷰를 활성화한다. 매번 같은 이미지 블록을 재사용해 SDK 중복 프레임을 건너뛴다. 종료 시 연결·장치 핸들·SDK를 해제하고 프로세스의 정상 종료를 최대 3초 기다리고 남아 있는 헬퍼를 강제 회수한다. 손상 JPEG 한 장은 건너뛰며 2초 동안 유효 영상이 없을 때 재연결한다. 앱과 같은 작업 디렉터리, stdout 또는 SDK 전역 상태를 공유하지 않는다.
-
-배치는 Sony RemoteCli macOS 샘플의 CMake 규칙에 맞췄다. 실행 파일과 Cr_Core를 같은 디렉터리에 두고 @executable_path를 rpath로 사용한다. CrAdapter는 실행 파일 기준 Contents/Frameworks/CrAdapter에 복사한다. 운영 SDK 인계 시 같은 버전의 원본 샘플 설정과 대조하고, 설치한 헬퍼가 실제 IP 어댑터를 로드해 FX30을 열고 종료 후 같은 카메라에 다시 연결되는지 확인한다. [공개 샘플 CMake 배치](https://github.com/Jeffxcao/sony-camera-remote-sdk-console-mac/blob/8548b4590c099ec46aed2ba5ff7eaec32f33f07b/CMakeLists.txt#L162-L169)

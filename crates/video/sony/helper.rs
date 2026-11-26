@@ -25,6 +25,45 @@ extern "C" {
         error: *mut c_char,
     ) -> i32;
     fn ap_sony_close(cam: *mut c_void);
+    fn ap_sony_check_adapter(path: *const c_char) -> bool;
+    #[cfg(sony_nested_wifi)]
+    fn ap_sony_check_sdk() -> bool;
+}
+
+// Only the helper built for an app has an IP adapter name embedded in it.
+// Resolve the SDK's dynamically loaded plugins relative to the moved bundle.
+fn prepare_bundle() -> io::Result<()> {
+    if let Some(adapter) = option_env!("AUTOPTZ_BUNDLED_IP_ADAPTER") {
+        let exe = env::current_exe()?;
+        let root = exe
+            .ancestors()
+            .nth(3)
+            .ok_or_else(|| io::Error::other("Sony 헬퍼 설치 경로를 확인하세요."))?;
+        #[cfg(sony_nested_wifi)]
+        {
+            // SDK 2.02 resolves plugins from the app, but falls back to its cwd
+            // for Preference.xml if the user's Preferences directory is absent.
+            let home =
+                env::var_os("HOME").ok_or_else(|| io::Error::other("사용자 홈 경로 없음"))?;
+            let prefs = std::path::PathBuf::from(home).join("Library/Preferences");
+            std::fs::create_dir_all(&prefs)?;
+            env::set_current_dir(prefs)?;
+        }
+        #[cfg(not(sony_nested_wifi))]
+        env::set_current_dir(root)?;
+        for name in [
+            adapter,
+            #[cfg(sony_nested_wifi)]
+            "libssh2.dylib",
+        ] {
+            let path = root.join("Contents/Frameworks/CrAdapter").join(name);
+            let path = CString::new(path.as_os_str().as_encoded_bytes())?;
+            if !unsafe { ap_sony_check_adapter(path.as_ptr()) } {
+                return Err(io::Error::other(format!("Sony Wi-Fi 라이브러리를 불러올 수 없습니다 ({name}). Wi-Fi 내장판을 다시 설치하세요.")));
+            }
+        }
+    }
+    Ok(())
 }
 struct Session(*mut c_void);
 impl Drop for Session {
@@ -48,16 +87,32 @@ fn settings_packet(
     packet(s, b'C', &fields.join(&b'\n'))
 }
 fn main() -> io::Result<()> {
+    let mut args = env::args().skip(1);
+    let mode = args.next();
+    if mode.as_deref() == Some("--check-bundled-runtime")
+        && option_env!("AUTOPTZ_BUNDLED_IP_ADAPTER").is_some()
+    {
+        prepare_bundle()?;
+        #[cfg(sony_nested_wifi)]
+        if !unsafe { ap_sony_check_sdk() } {
+            return Err(io::Error::other(
+                "Sony SDK 초기화 또는 종료에 실패했습니다.",
+            ));
+        }
+        return Ok(());
+    }
     let mut s = unsafe { UnixStream::from_raw_fd(0) };
     s.peer_addr()?; // Reject direct invocation before any SDK initialization.
-    let mut args = env::args().skip(1);
-    if args.next().as_deref() != Some("--autoptz-video-v2") {
+    if mode.as_deref() != Some("--autoptz-video-v2") {
         return Err(io::Error::other(
             "Update the AutoPTZ video client and Sony helper together",
         ));
     }
     packet(&mut s, b'V', auth::PROTOCOL)?;
     let auth = auth::SonyAuth::receive(&mut s)?;
+    if let Err(e) = prepare_bundle() {
+        return packet(&mut s, b'C', format!("\n\n{e}").as_bytes());
+    }
     let [user, password, pin] = auth.fields();
     let wanted = args
         .next()

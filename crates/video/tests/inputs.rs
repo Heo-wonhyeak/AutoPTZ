@@ -1,5 +1,6 @@
 use autoptz_video::{
-    detect, list_sdi, Config, Image, Inputs, Mode, Signal, Snapshot, SonyAuth, Source,
+    detect, list_sdi, sony_connection_support, Config, Image, Inputs, Mode, Signal, Snapshot,
+    SonyAuth, Source,
 };
 use std::{
     env, fs,
@@ -98,12 +99,16 @@ fn sdk_absent_and_invalid_pixels() {
     let f = Fixture::new();
     let mut config = f.setup();
     config.mode = Mode::WifiOnly;
+    assert!(sony_connection_support(&config).is_ok());
+    assert!(!f.0.join("attempts").exists());
     config.sony_helper = Some(f.0.join("missing"));
+    let action = sony_connection_support(&config).unwrap_err();
+    assert!(action.contains("유선 캡처 전용") && action.contains("앱 기본 연결"));
     let inputs = Inputs::start(config).unwrap();
-    assert!(until(&inputs, Source::Sony, Signal::Lost)
-        .error
-        .unwrap()
-        .contains("helper"));
+    assert_eq!(
+        until(&inputs, Source::Sony, Signal::Lost).error,
+        Some(action)
+    );
     assert_eq!(inputs.snapshot(Source::Sdi).signal, Signal::Disabled);
     assert!(detect(&Image {
         width: u32::MAX,
@@ -117,6 +122,110 @@ fn sdk_absent_and_invalid_pixels() {
         bgra: vec![0; 32]
     })
     .is_err());
+}
+
+#[test]
+fn relocated_app_preflights_bundled_and_legacy_installations() {
+    // Run the real API in an app layout without changing HOME or working
+    // directory for other tests in this process.
+    let exe = env::current_exe().unwrap();
+    if exe.file_name().unwrap() != "sony-support-probe" {
+        let f = Fixture::new();
+        let macos = f.0.join("한글 이동 경로/TEST Auto PTZ.app/Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        let child = macos.join("sony-support-probe");
+        fs::copy(&exe, &child).unwrap();
+        let result = Command::new(child)
+            .env_clear()
+            .env("HOME", &f.0)
+            .args([
+                "--exact",
+                "relocated_app_preflights_bundled_and_legacy_installations",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+        return;
+    }
+    let config = Config {
+        mode: Mode::WifiOnly,
+        sdi_id: None,
+        sony_id: None,
+        sony_helper: None,
+    };
+    let macos = exe.parent().unwrap();
+    let contents = macos.parent().unwrap();
+    let home = PathBuf::from(env::var_os("HOME").unwrap());
+    assert!(sony_connection_support(&config)
+        .unwrap_err()
+        .contains("부품이 없습니다"));
+    let legacy = home.join("Library/Application Support/AutoPTZ/Sony");
+    fs::create_dir_all(&legacy).unwrap();
+    // A hard link to this test binary is enough to pass the executable check.
+    // A probe that tried to actually start it would not speak the SDK protocol.
+    fs::hard_link(&exe, legacy.join("autoptz-sony")).unwrap();
+    assert!(sony_connection_support(&config).is_ok());
+    fs::create_dir_all(contents.join("Resources/Sony-Licenses")).unwrap();
+    assert!(sony_connection_support(&config)
+        .unwrap_err()
+        .contains("헬퍼가 누락"));
+    fs::hard_link(&exe, macos.join("autoptz-sony")).unwrap();
+    assert!(sony_connection_support(&config)
+        .unwrap_err()
+        .contains("라이브러리가 누락"));
+    let frameworks = contents.join("Frameworks");
+    fs::create_dir_all(frameworks.join("CrAdapter")).unwrap();
+    fs::write(frameworks.join("libCr_Core.dylib"), []).unwrap();
+    assert!(sony_connection_support(&config)
+        .unwrap_err()
+        .contains("어댑터가 누락"));
+    fs::write(frameworks.join("CrAdapter/libCr_PTP_IP.dylib"), []).unwrap();
+    assert!(sony_connection_support(&config).is_ok());
+}
+
+#[test]
+fn slow_first_handshake_retries_but_exited_helper_waits_for_repair() {
+    let delayed = Fixture::new();
+    let mut config = delayed.setup();
+    config.mode = Mode::WifiOnly;
+    delayed.synthetic_jpeg();
+    fs::write(delayed.0.join("delay-first-version"), []).unwrap();
+    let inputs = Inputs::start(config).unwrap();
+    assert!(until(&inputs, Source::Sony, Signal::Lost)
+        .error
+        .unwrap()
+        .contains("시작이 지연"));
+    until(&inputs, Source::Sony, Signal::Live);
+    assert_eq!(
+        fs::read_to_string(delayed.0.join("attempts"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    drop(inputs);
+
+    let exited = Fixture::new();
+    let mut config = exited.setup();
+    config.mode = Mode::WifiOnly;
+    fs::write(exited.0.join("exit-before-version"), []).unwrap();
+    let inputs = Inputs::start(config).unwrap();
+    assert!(until(&inputs, Source::Sony, Signal::Lost)
+        .error
+        .unwrap()
+        .contains("다시 설치"));
+    thread::sleep(Duration::from_millis(1250));
+    assert_eq!(
+        fs::read_to_string(exited.0.join("attempts"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -153,7 +262,7 @@ fn jpeg_latest_frame_reconnect_and_helper_reap() {
     );
     fs::write(f.0.join("cut"), []).unwrap();
     let lost = until(&inputs, Source::Sony, Signal::Lost);
-    assert!(lost.error.unwrap().contains("fixture disconnect") && lost.frame.is_none());
+    assert!(lost.error.unwrap().contains("Sony 영상 연결이 끊겼습니다") && lost.frame.is_none());
     fs::remove_file(f.0.join("cut")).unwrap();
     let next = until(&inputs, Source::Sony, Signal::Live).frame.unwrap();
     assert!(next.seq > first.seq && next.received_at > first.received_at);
@@ -195,7 +304,7 @@ fn auth_settings_error_parks_sony_and_exposes_challenge() {
     )
     .unwrap();
     let message = until(&inputs, Source::Sony, Signal::Lost).error.unwrap();
-    assert_eq!(message, "Sony user authentication failed");
+    assert!(message.contains("접근 인증에 실패"));
     let challenge = inputs.sony_challenge().unwrap();
     assert_eq!(
         (challenge.mac.as_str(), challenge.fingerprint.as_str()),
